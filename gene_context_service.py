@@ -5,7 +5,7 @@ import mlflow
 import dspy
 import sys
 
-from Gene_signature import ExtractGeneContext
+from Signatures.Gene_signature import ExtractGeneContext
 from pdf_related.pdf_ingestion import get_pdf_content
 
 project_root = os.path.dirname(os.path.abspath(__file__))
