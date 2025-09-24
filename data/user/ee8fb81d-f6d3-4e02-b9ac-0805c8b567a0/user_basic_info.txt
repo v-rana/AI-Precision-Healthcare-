@@ -1,0 +1,7 @@
+{
+  "age": 26,
+  "gender": "Male",
+  "smoking": "Occasionally",
+  "alcohol": "Regularly",
+  "exercise": "Regularly"
+}
