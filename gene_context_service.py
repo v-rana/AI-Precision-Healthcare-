@@ -6,7 +6,7 @@ import dspy
 import sys
 
 from Gene_signature import ExtractGeneContext
-from pdf_ingestion import get_pdf_content
+from pdf_related.pdf_ingestion import get_pdf_content
 
 project_root = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, project_root)

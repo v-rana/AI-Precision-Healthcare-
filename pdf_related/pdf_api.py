@@ -1,5 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
-from pdf_service import save_pdf_file
+from pdf_related.pdf_service import save_pdf_file
 
 app = FastAPI()
 

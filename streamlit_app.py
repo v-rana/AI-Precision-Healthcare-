@@ -1,7 +1,7 @@
 
 
 import streamlit as st
-from pdf_service import save_pdf_file
+from pdf_related.pdf_service import save_pdf_file
 from fastapi import UploadFile
 import io
 import uuid
