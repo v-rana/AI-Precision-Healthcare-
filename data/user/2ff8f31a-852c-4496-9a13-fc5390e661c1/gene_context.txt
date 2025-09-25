@@ -1,0 +1,1 @@
+{'gene_variants': ['CYP2C19 *2', 'CYP2C19 *3', 'CYP2C19 *17', 'DPYD *2A', 'DPYD D949V', 'SLCO1B1 c.521T>C'], 'additional_context': 'John is a 45-year-old male interested in understanding how his genetics may affect his medication responses. The report is for user testing purposes and is not intended for medical decision-making.'}

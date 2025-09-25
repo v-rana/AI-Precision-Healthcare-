@@ -1,19 +1,12 @@
-import os
 
+
+import os
 import dspy
-import mlflow
-import dspy
-import sys
 
 from Signatures.Gene_signature import ExtractGeneContext
 from pdf_related.pdf_ingestion import get_pdf_content
 
-project_root = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, project_root)
-key = os.getenv("OPENAI_API_KEY")
 
-lm = dspy.LM("openai/gpt-4o-mini", api_key=key )
-dspy.configure(lm=lm)
 
 def gene_context_generation(pdf_path: str) -> dict:
     pdf_text = get_pdf_content(pdf_path)
