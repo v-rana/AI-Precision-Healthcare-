@@ -2,7 +2,6 @@
 
 import streamlit as st
 from pdf_related.pdf_service import save_pdf_file
-from fastapi import UploadFile
 import io
 import uuid
 
@@ -28,9 +27,84 @@ if "dspy_configured" not in st.session_state:
 
 
 """
-Modern Streamlit Health Profile Application
+Health Profile Application
 A modular, aesthetic application for managing user health profiles and genetic data.
 """
+
+# Import simple chatbot
+try:
+    from langchain.chat_models import ChatOpenAI
+    from langchain.schema import HumanMessage, SystemMessage
+    CHATBOT_AVAILABLE = True
+except ImportError:
+    CHATBOT_AVAILABLE = False
+
+project_root = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, project_root)
+
+key = os.getenv("OPENAI_API_KEY")
+
+# Only configure dspy once per session to avoid thread errors
+if "dspy_configured" not in st.session_state:
+    lm = dspy.LM("openai/gpt-4o-mini", api_key=key)
+    dspy.configure(lm=lm)
+    st.session_state["dspy_configured"] = True
+
+# Simple Chatbot Class (Integrated)
+class SimplePharmaBot:
+    """Simple chatbot for pharmacogenomics assistance"""
+
+    def __init__(self):
+        self.api_key = self._get_api_key()
+
+        if self.api_key:
+            self.llm = ChatOpenAI(
+                model="gpt-3.5-turbo",
+                temperature=0.3,
+                openai_api_key=self.api_key
+            )
+
+            self.system_prompt = """You are a helpful pharmacogenomics assistant. 
+            Help patients understand:
+            - How genetics affect medications
+            - Drug interactions and side effects
+            - When to consider genetic testing
+            - Basic pharmacogenomics concepts
+
+            Always recommend consulting healthcare providers for medical decisions.
+            Keep responses simple and patient-friendly."""
+
+    def _get_api_key(self):
+        """Get OpenAI API key from environment or Streamlit secrets"""
+        try:
+            return st.secrets.get("OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY")
+        except:
+            return os.getenv("OPENAI_API_KEY")
+
+    def is_available(self):
+        """Check if chatbot is available"""
+        return bool(self.api_key) and CHATBOT_AVAILABLE
+
+    def get_response(self, user_message, user_context=""):
+        """Get response from the chatbot"""
+        if not self.is_available():
+            return "❌ Chatbot is not available. Please configure your OpenAI API key."
+
+        try:
+            context_info = ""
+            if user_context:
+                context_info = f"\nPatient context: {user_context}"
+
+            messages = [
+                SystemMessage(content=self.system_prompt + context_info),
+                HumanMessage(content=user_message)
+            ]
+
+            response = self.llm(messages)
+            return response.content
+
+        except Exception as e:
+            return f"❌ Sorry, I encountered an error: {str(e)}"
 
 # Main Application
 def main():
@@ -50,7 +124,9 @@ def init_session_state():
     defaults = {
         'show_profile': False,
         'user_id': get_or_create_user_id(),
-        'active_section': 'upload'
+        'active_section': 'upload',
+        'show_chatbot': False,
+        'chat_messages': []
     }
 
     for key, default_value in defaults.items():
@@ -136,7 +212,16 @@ def apply_global_styles():
             margin-bottom: 0.5rem;
         }
 
-        /* Status Messages */
+        /* Chatbot Styles */
+        .chat-section {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border-radius: 12px;
+            padding: 1rem;
+            margin: 1rem 0;
+            color: white;
+        }
+
+        /* Success Messages */
         .success-message {
             background: linear-gradient(45deg, #56ab2f, #a8e6cf);
             color: white;
@@ -261,10 +346,9 @@ class ProfileManager:
         col1, col2 = st.columns([2, 1])
 
         with col1:
-            self._render_gene_context()
             self._render_basic_info()
             self._render_medications()
-            
+            self._render_gene_context()
 
         with col2:
             self._render_summary_stats()
@@ -278,6 +362,7 @@ class ProfileManager:
                 content += UIComponents.render_info_row(key.capitalize(), str(value) if value is not None else "Not provided")
         else:
             content = "<em>No basic information provided yet.</em>"
+
         UIComponents.render_card("Basic Information", content)
 
     def _render_medications(self):
@@ -290,6 +375,7 @@ class ProfileManager:
             content += "</ul>"
         else:
             content = "<em>No medications listed.</em>"
+
         UIComponents.render_card("Current Medications", content)
 
     def _render_gene_context(self):
@@ -316,6 +402,7 @@ class ProfileManager:
                 content += "<br><em>No additional context.</em>"
         else:
             content = "<em>No genetic information available.</em>"
+
         UIComponents.render_card("Genetic Information", content, "highlight")
 
     def _render_summary_stats(self):
@@ -343,6 +430,7 @@ class ProfileManager:
             </div>
         </div>
         """
+
         UIComponents.render_card("Profile Summary", summary_content)
 
 # Sidebar Components
@@ -366,6 +454,23 @@ class SidebarManager:
         if st.sidebar.button("📝 Edit Information", use_container_width=True):
             st.session_state["show_profile"] = False
 
+    def render_chatbot_section(self):
+        """Render chatbot section in sidebar"""
+        if CHATBOT_AVAILABLE:
+            st.sidebar.markdown('<div class="chat-section">', unsafe_allow_html=True)
+            st.sidebar.markdown('### 🤖 AI Health Assistant')
+            st.sidebar.markdown('Get help with your health questions!')
+
+            if st.sidebar.button("💬 Start Chat", key="start_chat"):
+                st.session_state["show_chatbot"] = True
+
+            if st.sidebar.button("❓ Quick Help"):
+                st.sidebar.info("Ask about:\n• Medications & genetics\n• Drug interactions\n• Health questions")
+
+            st.sidebar.markdown('</div>', unsafe_allow_html=True)
+        else:
+            st.sidebar.error("🤖 Chatbot not available - install langchain and openai")
+
     def render_user_info_form(self):
         """Render user information form"""
         st.sidebar.markdown('<div class="sidebar-section">', unsafe_allow_html=True)
@@ -374,7 +479,6 @@ class SidebarManager:
         with st.sidebar.expander("Edit Details", expanded=True):
             user_info = get_user_info(self.user_id)
 
-            # Form inputs with better styling
             age = st.number_input(
                 "Age", 
                 min_value=0, 
@@ -383,28 +487,32 @@ class SidebarManager:
                 help="Enter your current age"
             )
 
+            gender_options = ["Male", "Female", "Other", "Prefer not to say"]
             gender = st.selectbox(
                 "Gender", 
-                ["Male", "Female", "Other", "Prefer not to say"], 
-                index=self._get_index(user_info.get("gender", "Male"), ["Male", "Female", "Other", "Prefer not to say"])
+                gender_options,
+                index=self._get_index(user_info.get("gender", "Male"), gender_options)
             )
 
+            smoking_options = ["Never", "Occasionally", "Regularly", "Former smoker"]
             smoking = st.selectbox(
                 "Smoking Status", 
-                ["Never", "Occasionally", "Regularly", "Former smoker"], 
-                index=self._get_index(user_info.get("smoking", "Never"), ["Never", "Occasionally", "Regularly", "Former smoker"])
+                smoking_options,
+                index=self._get_index(user_info.get("smoking", "Never"), smoking_options)
             )
 
+            alcohol_options = ["Never", "Occasionally", "Regularly", "Social drinker"]
             alcohol = st.selectbox(
                 "Alcohol Consumption", 
-                ["Never", "Occasionally", "Regularly", "Social drinker"], 
-                index=self._get_index(user_info.get("alcohol", "Never"), ["Never", "Occasionally", "Regularly", "Social drinker"])
+                alcohol_options,
+                index=self._get_index(user_info.get("alcohol", "Never"), alcohol_options)
             )
 
+            exercise_options = ["None", "Light", "Moderate", "Intense"]
             exercise = st.selectbox(
                 "Exercise Frequency", 
-                ["None", "Light", "Moderate", "Intense"], 
-                index=self._get_index(user_info.get("exercise", "Moderate"), ["None", "Light", "Moderate", "Intense"])
+                exercise_options,
+                index=self._get_index(user_info.get("exercise", "Moderate"), exercise_options)
             )
 
             if st.button("💾 Save Information", use_container_width=True):
@@ -425,14 +533,14 @@ class SidebarManager:
         st.sidebar.markdown('<div class="sidebar-section">', unsafe_allow_html=True)
         st.sidebar.markdown("### 💊 Medications")
 
-        with st.sidebar.expander("Manage Medications", expanded=True):
+        with st.sidebar.expander("Manage Medications", expanded=False):
             medications = get_user_medications(self.user_id)
 
             meds_input = st.text_area(
                 "Current Medications",
                 value=", ".join(medications),
                 help="Enter medications separated by commas",
-                height=100
+                height=80
             )
 
             if st.button("💾 Save Medications", use_container_width=True):
@@ -498,6 +606,103 @@ class SidebarManager:
 
         return StreamlitUploadFile(io.BytesIO(uploaded_file.read()), uploaded_file.name)
 
+# Chatbot Integration Functions
+def render_simple_chatbot(user_id):
+    """Render simple chatbot interface"""
+
+    # Initialize chatbot
+    if "simple_bot" not in st.session_state:
+        st.session_state.simple_bot = SimplePharmaBot()
+
+    bot = st.session_state.simple_bot
+
+    if not bot.is_available():
+        st.error("🔑 Please configure your OpenAI API key to use the chatbot.")
+        return
+
+    st.markdown("### 🤖 AI Health Assistant")
+    st.markdown("*Ask me about your medications and genetic testing*")
+
+    # Get user context from profile
+    user_context = get_user_context(user_id)
+    print(f"User context for chatbot: {user_context}")
+    # Display chat messages
+    for message in st.session_state.chat_messages:
+        with st.chat_message(message["role"]):
+            st.write(message["content"])
+
+    # Chat input
+    if prompt := st.chat_input("Ask about your health, medications, or genetic testing..."):
+        # Add user message
+        st.session_state.chat_messages.append({"role": "user", "content": prompt})
+
+        with st.chat_message("user"):
+            st.write(prompt)
+
+        # Get bot response
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                response = bot.get_response(prompt, user_context)
+                st.write(response)
+                st.session_state.chat_messages.append({"role": "assistant", "content": response})
+
+    # Simple controls
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("🗑️ Clear Chat"):
+            st.session_state.chat_messages = []
+            st.rerun()
+
+    with col2:
+        if st.button("💡 Example Questions"):
+            examples = [
+                "What genetic tests might help with my medications?",
+                "How do genetics affect drug side effects?", 
+                "Should I be concerned about drug interactions?"
+            ]
+            for example in examples:
+                st.write(f"• {example}")
+
+def get_user_context(user_id):
+    """Get simple user context for chatbot"""
+    try:
+        profile = get_user_profile(user_id)
+
+        context_parts = []
+
+        # Add medications
+        meds = profile.get("medications", [])
+        if meds:
+            context_parts.append(f"Medications: {', '.join(meds)}")
+
+        # Add genetic info
+        import ast
+        gene_context = profile.get("gene_context", {})
+        if isinstance(gene_context, str):
+            try:
+                gene_context = ast.literal_eval(gene_context)
+            except Exception:
+                gene_context = {}
+        if gene_context and isinstance(gene_context, dict):
+            variants = gene_context.get("gene_variants", [])
+            if variants:
+                context_parts.append(f"Genetic variants: {', '.join(variants)}")
+            additional_context = gene_context.get("additional_context", "")
+            if additional_context:
+                context_parts.append(f"Genetic context: {additional_context}")
+
+        # Add all demographics
+        info = profile.get("info", {})
+        if info and isinstance(info, dict):
+            for key, value in info.items():
+                if value:
+                    context_parts.append(f"{key.capitalize()}: {value}")
+
+        return "; ".join(context_parts)
+
+    except Exception:
+        return ""
+
 # Main Layout Manager
 def create_layout(user_id):
     """Create the main application layout"""
@@ -505,6 +710,7 @@ def create_layout(user_id):
 
     # Render sidebar
     sidebar_manager.render_navigation()
+    sidebar_manager.render_chatbot_section()  # Add chatbot section
 
     # Main content area
     if st.session_state.get("show_profile", False):
@@ -520,10 +726,19 @@ def create_layout(user_id):
         # Show dashboard view
         render_dashboard(sidebar_manager)
 
+    # Show chatbot if activated (at the bottom)
+    if st.session_state.get("show_chatbot", False):
+        st.markdown("---")
+        render_simple_chatbot(user_id)
+
+        if st.button("❌ Close Chat"):
+            st.session_state["show_chatbot"] = False
+            st.rerun()
+
 def render_dashboard(sidebar_manager):
     """Render the main dashboard"""
     st.markdown("# 🏥 Health Profile Dashboard")
-    st.markdown("Welcome to your personal health management system. Use the sidebar to update your information and upload reports.")
+    st.markdown("Welcome to your personal health management system with AI assistance.")
 
     # Render sidebar forms
     sidebar_manager.render_user_info_form()
@@ -562,6 +777,21 @@ def render_dashboard(sidebar_manager):
             </div>
         </div>
         """, unsafe_allow_html=True)
+
+    # Add AI Assistant card if chatbot is available
+    if CHATBOT_AVAILABLE:
+        st.markdown("""
+        <div class="health-card">
+            <div class="card-header">🤖 AI Health Assistant</div>
+            <div class="card-content">
+                Get personalized answers about your medications and genetic testing.
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        if st.button("🚀 Start AI Chat", key="dashboard_chat_start"):
+            st.session_state["show_chatbot"] = True
+            st.rerun()
 
 # Helper functions (keeping compatibility with original)
 def get_or_create_user_id():
